@@ -1,0 +1,320 @@
+import { Response, NextFunction } from 'express';
+import mongoose from 'mongoose';
+import { AuthRequest } from '../middlewares/authMiddleware';
+import { Exam } from '../models/Exam';
+import type { IQuestion } from '../models/Question';
+import { Submission } from '../models/Submission';
+import { ApiError } from '../utils/ApiError';
+import { sendResponse } from '../utils/ApiResponse';
+
+// Thuật toán trộn ngẫu nhiên Fisher-Yates (không đột biến mảng gốc)
+const shuffleArray = <T>(items: T[]): T[] => {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+};
+
+// GET /api/attempts/exams - Lấy danh sách kỳ thi đang mở cho thí sinh
+export const getAvailableExams = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const studentId = req.user!.id;
+    const { search = '', subjectId } = req.query;
+
+    const filter: Record<string, unknown> = { isPublished: true };
+    if (subjectId && mongoose.Types.ObjectId.isValid(String(subjectId))) {
+      filter.subjectId = subjectId;
+    }
+    if (search) {
+      const keyword = String(search).trim();
+      filter.$or = [
+        { title: { $regex: keyword, $options: 'i' } },
+        { code: { $regex: keyword, $options: 'i' } },
+      ];
+    }
+
+    const exams = await Exam.find(filter)
+      .populate('subjectId', 'code name')
+      .select('-questions')
+      .sort({ startTime: -1 })
+      .lean();
+
+    // Đếm số lần đã thi của thí sinh cho từng đề
+    const submissions = await Submission.find({
+      studentId,
+      examId: { $in: exams.map((e) => e._id) },
+    }).lean();
+
+    const examList = exams.map((exam) => {
+      const userAttempts = submissions.filter(
+        (sub) => sub.examId.toString() === exam._id.toString()
+      );
+      const submittedCount = userAttempts.filter((s) => s.status === 'submitted').length;
+      const activeAttempt = userAttempts.find(
+        (s) => s.status === 'in_progress' && new Date(s.expiresAt).getTime() > Date.now()
+      );
+
+      return {
+        ...exam,
+        submittedCount,
+        hasActiveAttempt: Boolean(activeAttempt),
+      };
+    });
+
+    return sendResponse(res, 200, 'Lấy danh sách kỳ thi thành công', examList);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// POST /api/attempts/start - Bắt đầu hoặc tiếp tục lượt thi (ẩn tuyệt đối đáp án đúng)
+export const startAttempt = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const studentId = req.user!.id;
+    const { examId, code } = req.body;
+
+    if (!examId && !code) {
+      throw new ApiError(400, 'Vui lòng cung cấp ID đề thi hoặc Mã đề thi.');
+    }
+
+    const query = examId
+      ? { _id: examId, isPublished: true }
+      : { code: String(code).trim().toUpperCase(), isPublished: true };
+
+    const exam = await Exam.findOne(query).populate<{ questions: IQuestion[] }>('questions');
+    if (!exam) {
+      throw new ApiError(404, 'Không tìm thấy đề thi hoặc đề thi chưa được mở.');
+    }
+
+    const now = Date.now();
+    const openTime = new Date(exam.startTime).getTime();
+    const closeTime = new Date(exam.endTime).getTime();
+
+    if (now < openTime) {
+      throw new ApiError(403, 'Kỳ thi này chưa tới giờ mở đề.');
+    }
+    if (now > closeTime) {
+      throw new ApiError(403, 'Kỳ thi này đã kết thúc.');
+    }
+    if (!exam.questions || exam.questions.length === 0) {
+      throw new ApiError(400, 'Đề thi hiện chưa có câu hỏi nào.');
+    }
+
+    // Kiểm tra xem thí sinh có bài đang làm dở và còn hạn không (hỗ trợ F5 tiếp tục thi)
+    let submission = await Submission.findOne({
+      examId: exam._id,
+      studentId,
+      status: 'in_progress',
+      expiresAt: { $gt: new Date() },
+    });
+
+    if (!submission) {
+      // Đếm số lượt đã nộp (hoặc đã hết hạn)
+      const previousCount = await Submission.countDocuments({
+        examId: exam._id,
+        studentId,
+      });
+
+      if (previousCount >= exam.maxAttempts) {
+        throw new ApiError(
+          403,
+          `Bạn đã sử dụng hết số lần thi tối đa (${exam.maxAttempts} lần) cho đề này.`
+        );
+      }
+
+      // Trộn ngẫu nhiên thứ tự câu hỏi và thứ tự đáp án cho từng thí sinh
+      const shuffledQuestions = shuffleArray(exam.questions);
+      const questionLayout = shuffledQuestions.map((q) => ({
+        questionId: q._id,
+        optionOrder: shuffleArray(q.options.map((opt) => opt._id.toString())),
+      }));
+
+      const startedAt = new Date();
+      const calculatedExpire = startedAt.getTime() + exam.duration * 60 * 1000;
+      const expiresAt = new Date(Math.min(calculatedExpire, closeTime));
+
+      submission = await Submission.create({
+        examId: exam._id,
+        studentId,
+        startedAt,
+        expiresAt,
+        questionLayout,
+        answers: [],
+        totalQuestions: exam.questions.length,
+        status: 'in_progress',
+      });
+    }
+
+    // Dựng danh sách câu hỏi theo đúng thứ tự đã trộn và LOẠI BỎ HOÀN TOÀN isCorrect + explanation
+    const questionMap = new Map(
+      exam.questions.map((q) => [q._id.toString(), q])
+    );
+
+    const sanitizedQuestions = submission.questionLayout
+      .map((item) => {
+        const q = questionMap.get(item.questionId.toString());
+        if (!q) return null;
+
+        const optionMap = new Map(
+          q.options.map((opt) => [opt._id.toString(), opt])
+        );
+
+        const orderedOptions = item.optionOrder
+          .map((optId) => {
+            const opt = optionMap.get(optId);
+            if (!opt) return null;
+            // TUYỆT ĐỐI KHÔNG TRẢ VỀ isCorrect
+            return {
+              _id: opt._id.toString(),
+              text: opt.text,
+            };
+          })
+          .filter(Boolean);
+
+        return {
+          _id: q._id.toString(),
+          content: q.content,
+          type: q.type,
+          options: orderedOptions,
+        };
+      })
+      .filter(Boolean);
+
+    return sendResponse(res, 200, 'Bắt đầu làm bài thi thành công', {
+      attemptId: submission._id,
+      exam: {
+        _id: exam._id,
+        title: exam.title,
+        code: exam.code,
+        duration: exam.duration,
+      },
+      startedAt: submission.startedAt,
+      expiresAt: submission.expiresAt,
+      serverNow: new Date(),
+      questions: sanitizedQuestions,
+      savedAnswers: submission.answers,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// POST /api/attempts/submit - Nộp bài và chấm điểm 100% ở Server
+export const submitAttempt = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const studentId = req.user!.id;
+    const { attemptId, answers = [], tabSwitchCount = 0 } = req.body;
+
+    if (!attemptId || !mongoose.Types.ObjectId.isValid(attemptId)) {
+      throw new ApiError(400, 'Mã lượt thi không hợp lệ.');
+    }
+
+    const submission = await Submission.findById(attemptId);
+    if (!submission) {
+      throw new ApiError(404, 'Không tìm thấy phiên làm bài thi.');
+    }
+
+    if (submission.studentId.toString() !== studentId) {
+      throw new ApiError(403, 'Bạn không có quyền nộp bài thi của thí sinh khác.');
+    }
+
+    if (submission.status === 'submitted') {
+      throw new ApiError(400, 'Bài thi này đã được nộp trước đó.');
+    }
+
+    // Kiểm tra thời gian nộp hợp lệ: startedAt + duration (cộng sai số mạng 10 giây)
+    const NETWORK_GRACE_MS = 10 * 1000;
+    const now = Date.now();
+    const maxAllowedTime = new Date(submission.expiresAt).getTime() + NETWORK_GRACE_MS;
+
+    if (now > maxAllowedTime) {
+      throw new ApiError(400, 'Đã quá thời gian nộp bài hợp lệ. Hệ thống từ chối ghi nhận.');
+    }
+
+    // Lấy đề thi và đáp án gốc từ Database để chấm điểm
+    const exam = await Exam.findById(submission.examId).populate<{ questions: IQuestion[] }>(
+      'questions'
+    );
+    if (!exam) {
+      throw new ApiError(404, 'Không tìm thấy dữ liệu đề thi gốc để chấm điểm.');
+    }
+
+    const submittedAnswerMap = new Map<string, string[]>();
+    if (Array.isArray(answers)) {
+      answers.forEach((item: { questionId: string; selectedOptions: string[] }) => {
+        if (item?.questionId && Array.isArray(item.selectedOptions)) {
+          // Loại bỏ trùng lặp optionId nếu có
+          submittedAnswerMap.set(item.questionId, [...new Set(item.selectedOptions)]);
+        }
+      });
+    }
+
+    let correctCount = 0;
+    const totalQuestions = exam.questions.length;
+    const normalizedAnswers: { questionId: mongoose.Types.ObjectId; selectedOptions: string[] }[] =
+      [];
+
+    exam.questions.forEach((question) => {
+      const qId = question._id.toString();
+      const studentSelected = submittedAnswerMap.get(qId) || [];
+
+      normalizedAnswers.push({
+        questionId: question._id,
+        selectedOptions: studentSelected,
+      });
+
+      const correctOptionIds = question.options
+        .filter((opt) => opt.isCorrect)
+        .map((opt) => opt._id.toString());
+
+      // Chấm đúng cho cả câu 1 đáp án lẫn nhiều đáp án (khớp chính xác tập hợp đáp án đúng)
+      const isExactMatch =
+        studentSelected.length === correctOptionIds.length &&
+        correctOptionIds.every((id) => studentSelected.includes(id));
+
+      if (isExactMatch) {
+        correctCount += 1;
+      }
+    });
+
+    const score =
+      totalQuestions > 0
+        ? Math.round((correctCount / totalQuestions) * 10 * 100) / 100
+        : 0;
+
+    submission.answers = normalizedAnswers;
+    submission.correctCount = correctCount;
+    submission.totalQuestions = totalQuestions;
+    submission.score = score;
+    submission.tabSwitchCount = Number(tabSwitchCount) || 0;
+    submission.submittedAt = new Date();
+    submission.status = 'submitted';
+
+    await submission.save();
+
+    return sendResponse(res, 200, 'Nộp bài và chấm điểm thành công', {
+      submissionId: submission._id,
+      score: submission.score,
+      correctCount: submission.correctCount,
+      totalQuestions: submission.totalQuestions,
+      tabSwitchCount: submission.tabSwitchCount,
+      submittedAt: submission.submittedAt,
+    });
+  } catch (error) {
+    next(error);
+  }
+};

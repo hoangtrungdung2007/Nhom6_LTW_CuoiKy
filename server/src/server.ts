@@ -6,6 +6,7 @@ import { errorHandler } from './middlewares/errorHandler';
 import authRoutes from './routes/authRoutes';
 import { userRouter } from './routes/userRoutes';
 import { subjectRouter } from './routes/subjectRoutes';
+import { attemptRouter } from './routes/attemptRoutes';
 
 dotenv.config();
 connectDB();
@@ -18,6 +19,7 @@ app.use(express.json());
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRouter);
 app.use('/api/subjects', subjectRouter);
+app.use('/api/attempts', attemptRouter);
 
 // Các thành viên khác gắn route tại đây khi merge nhánh:
 // app.use('/api/questions', questionRoutes); // Phạm Tiến Dũng
