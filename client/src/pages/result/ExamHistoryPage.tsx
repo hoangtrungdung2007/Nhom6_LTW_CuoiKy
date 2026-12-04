@@ -1,12 +1,9 @@
-import { useMemo, useState } from 'react';
-import { mockExamHistory } from '../../data/mockResults';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import resultApi from '../../api/resultApi';
 import type { ExamHistoryItem } from '../../types/result';
 
-interface ExamHistoryPageProps {
-  onSelectResult?: (submissionId: string) => void;
-}
-
-const ITEMS_PER_PAGE = 5;
+const ITEMS_PER_PAGE = 10;
 
 function getScoreBadgeClass(score: number): string {
   if (score >= 8) {
@@ -18,55 +15,55 @@ function getScoreBadgeClass(score: number): string {
   return 'bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-300';
 }
 
-export default function ExamHistoryPage({ onSelectResult }: ExamHistoryPageProps) {
+export default function ExamHistoryPage() {
+  const navigate = useNavigate();
+
+  const [historyList, setHistoryList] = useState<ExamHistoryItem[]>([]);
+  const [totalItems, setTotalItems] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
+
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('all');
   const [sortBy, setSortBy] = useState<'newest' | 'highest' | 'lowest'>('newest');
   const [currentPage, setCurrentPage] = useState(1);
 
-  const historyList: ExamHistoryItem[] = mockExamHistory;
+  useEffect(() => {
+    let isMounted = true;
+    setLoading(true);
+    setErrorMessage('');
 
-  // Lấy danh sách môn học duy nhất từ dữ liệu để đổ vào ô lọc
+    resultApi
+      .getStudentHistory({
+        page: currentPage,
+        limit: ITEMS_PER_PAGE,
+        search: searchTerm,
+        subject: selectedSubject,
+        sortBy,
+      })
+      .then((res) => {
+        if (!isMounted) return;
+        setHistoryList(res.data || []);
+        setTotalItems(res.pagination?.total ?? (res.data?.length || 0));
+        setTotalPages(res.pagination?.totalPages ?? 1);
+      })
+      .catch((err: any) => {
+        if (!isMounted) return;
+        setErrorMessage(err?.message || 'Không thể tải lịch sử thi.');
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [currentPage, searchTerm, selectedSubject, sortBy]);
+
   const subjects = useMemo(() => {
-    const uniqueSubjects = Array.from(new Set(historyList.map((item) => item.subjectName)));
-    return uniqueSubjects;
+    return Array.from(new Set(historyList.map((item) => item.subjectName)));
   }, [historyList]);
-
-  // Lọc và sắp xếp dữ liệu (Giai đoạn 2 sẽ chuyển logic này xuống Backend API)
-  const filteredAndSorted = useMemo(() => {
-    const keyword = searchTerm.trim().toLowerCase();
-
-    const filtered = historyList.filter((item) => {
-      const matchesKeyword =
-        !keyword ||
-        item.examTitle.toLowerCase().includes(keyword) ||
-        item.examCode.toLowerCase().includes(keyword);
-      const matchesSubject =
-        selectedSubject === 'all' || item.subjectName === selectedSubject;
-      return matchesKeyword && matchesSubject;
-    });
-
-    return [...filtered].sort((a, b) => {
-      if (sortBy === 'highest') return b.score - a.score;
-      if (sortBy === 'lowest') return a.score - b.score;
-      return new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime();
-    });
-  }, [historyList, searchTerm, selectedSubject, sortBy]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredAndSorted.length / ITEMS_PER_PAGE));
-  const safePage = Math.min(currentPage, totalPages);
-  const paginatedItems = filteredAndSorted.slice(
-    (safePage - 1) * ITEMS_PER_PAGE,
-    safePage * ITEMS_PER_PAGE
-  );
-
-  const handleViewDetail = (id: string) => {
-    if (onSelectResult) {
-      onSelectResult(id);
-      return;
-    }
-    alert(`Xem chi tiết bài làm có ID: ${id} (Giai đoạn 2 sẽ gắn chuyển trang Router)`);
-  };
 
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-6 py-6 space-y-6">
@@ -82,7 +79,7 @@ export default function ExamHistoryPage({ onSelectResult }: ExamHistoryPageProps
         </div>
 
         <div className="text-xs sm:text-sm font-medium px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300 self-start sm:self-auto">
-          Tổng số lượt thi: {filteredAndSorted.length}
+          Tổng số lượt thi: {totalItems}
         </div>
       </div>
 
@@ -118,7 +115,10 @@ export default function ExamHistoryPage({ onSelectResult }: ExamHistoryPageProps
 
           <select
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as 'newest' | 'highest' | 'lowest')}
+            onChange={(e) => {
+              setSortBy(e.target.value as 'newest' | 'highest' | 'lowest');
+              setCurrentPage(1);
+            }}
             className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 px-3.5 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
             <option value="newest">Mới nộp gần đây</option>
@@ -128,14 +128,23 @@ export default function ExamHistoryPage({ onSelectResult }: ExamHistoryPageProps
         </div>
       </div>
 
-      {/* Trạng thái không có dữ liệu */}
-      {paginatedItems.length === 0 ? (
+      {errorMessage && (
+        <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 p-4 text-sm text-rose-700 dark:text-rose-300">
+          {errorMessage}
+        </div>
+      )}
+
+      {loading ? (
         <div className="rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-8 text-center text-sm text-gray-500 dark:text-gray-400">
-          Không tìm thấy lịch sử bài thi nào phù hợp với bộ lọc hiện tại.
+          Đang tải dữ liệu lịch sử thi...
+        </div>
+      ) : historyList.length === 0 ? (
+        <div className="rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-8 text-center text-sm text-gray-500 dark:text-gray-400">
+          Bạn chưa có lượt nộp bài nào hoặc không có kết quả phù hợp bộ lọc.
         </div>
       ) : (
         <>
-          {/* Giao diện Bảng cho Desktop */}
+          {/* Bảng Desktop */}
           <div className="hidden md:block overflow-x-auto rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-sm">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -150,7 +159,7 @@ export default function ExamHistoryPage({ onSelectResult }: ExamHistoryPageProps
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200 dark:divide-gray-700 text-sm">
-                {paginatedItems.map((item) => (
+                {historyList.map((item) => (
                   <tr
                     key={item._id}
                     className="hover:bg-gray-50 dark:hover:bg-gray-700/40 transition-colors"
@@ -195,7 +204,7 @@ export default function ExamHistoryPage({ onSelectResult }: ExamHistoryPageProps
                     <td className="py-3.5 px-4 text-right">
                       <button
                         type="button"
-                        onClick={() => handleViewDetail(item._id)}
+                        onClick={() => navigate(`/results/${item._id}`)}
                         className="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
                       >
                         Xem chi tiết
@@ -207,9 +216,9 @@ export default function ExamHistoryPage({ onSelectResult }: ExamHistoryPageProps
             </table>
           </div>
 
-          {/* Giao diện Thẻ (Card) tối ưu cho Mobile 375px */}
+          {/* Thẻ Mobile 375px */}
           <div className="md:hidden space-y-3">
-            {paginatedItems.map((item) => (
+            {historyList.map((item) => (
               <div
                 key={item._id}
                 className="rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-4 shadow-sm space-y-3"
@@ -249,7 +258,7 @@ export default function ExamHistoryPage({ onSelectResult }: ExamHistoryPageProps
                   </span>
                   <button
                     type="button"
-                    onClick={() => handleViewDetail(item._id)}
+                    onClick={() => navigate(`/results/${item._id}`)}
                     className="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white"
                   >
                     Xem chi tiết
@@ -261,16 +270,16 @@ export default function ExamHistoryPage({ onSelectResult }: ExamHistoryPageProps
         </>
       )}
 
-      {/* Thanh phân trang */}
+      {/* Phân trang */}
       <div className="flex items-center justify-between gap-2 pt-2">
         <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400">
-          Trang <span className="font-semibold">{safePage}</span> / {totalPages}
+          Trang <span className="font-semibold">{currentPage}</span> / {totalPages}
         </p>
 
         <div className="flex gap-2">
           <button
             type="button"
-            disabled={safePage <= 1}
+            disabled={currentPage <= 1}
             onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
             className="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 disabled:opacity-40"
           >
@@ -278,7 +287,7 @@ export default function ExamHistoryPage({ onSelectResult }: ExamHistoryPageProps
           </button>
           <button
             type="button"
-            disabled={safePage >= totalPages}
+            disabled={currentPage >= totalPages}
             onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
             className="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 disabled:opacity-40"
           >

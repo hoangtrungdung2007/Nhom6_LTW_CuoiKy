@@ -6,6 +6,7 @@ import { errorHandler } from './middlewares/errorHandler';
 import authRoutes from './routes/authRoutes';
 import { userRouter } from './routes/userRoutes';
 import { subjectRouter } from './routes/subjectRoutes';
+import resultRoutes from './routes/resultRoutes';
 
 dotenv.config();
 connectDB();
@@ -23,8 +24,7 @@ app.use('/api/subjects', subjectRouter);
 // app.use('/api/questions', questionRoutes); // Phạm Tiến Dũng
 // app.use('/api/exams', examRoutes);         // Phạm Tiến Dũng
 // app.use('/api/attempts', attemptRoutes);   // Nguyễn Quang Huy
-// app.use('/api/results', resultRoutes);     // Kiều Việt Hưng
-
+app.use('/api/results', resultRoutes);          // Kiều Việt Hưng
 app.use((_req, res) => {
   res.status(404).json({ success: false, message: 'API endpoint không tồn tại', data: null });
 });

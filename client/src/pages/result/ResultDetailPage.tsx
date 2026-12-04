@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import resultApi from '../../api/resultApi';
 import AnswerReviewCard from '../../components/result/AnswerReviewCard';
-import { mockSubmissionDetail } from '../../data/mockResults';
+import type { SubmissionResultDetail } from '../../types/result';
 
 type FilterStatus = 'all' | 'correct' | 'incorrect';
 
@@ -11,8 +13,68 @@ function formatDuration(totalSeconds: number): string {
 }
 
 export default function ResultDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+
+  const [result, setResult] = useState<SubmissionResultDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
   const [filter, setFilter] = useState<FilterStatus>('all');
-  const result = mockSubmissionDetail;
+
+  useEffect(() => {
+    if (!id) {
+      setErrorMessage('Không tìm thấy mã bài làm.');
+      setLoading(false);
+      return;
+    }
+
+    let isMounted = true;
+    setLoading(true);
+    setErrorMessage('');
+
+    resultApi
+      .getSubmissionDetail(id)
+      .then((res) => {
+        if (isMounted) setResult(res.data);
+      })
+      .catch((err: any) => {
+        if (isMounted) {
+          setErrorMessage(err?.message || 'Không thể tải chi tiết kết quả bài làm.');
+        }
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [id]);
+
+  if (loading) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 py-12 text-center text-sm text-gray-500 dark:text-gray-400">
+        Đang tải chi tiết bài làm...
+      </div>
+    );
+  }
+
+  if (errorMessage || !result) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 py-8 space-y-4">
+        <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 p-4 text-sm text-rose-700 dark:text-rose-300">
+          {errorMessage || 'Dữ liệu bài làm không tồn tại.'}
+        </div>
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="px-4 py-2 rounded-lg text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-700"
+        >
+          ← Quay lại
+        </button>
+      </div>
+    );
+  }
 
   const filteredAnswers = result.answers.filter((item) => {
     if (filter === 'correct') return item.isCorrect;
@@ -22,6 +84,16 @@ export default function ResultDetailPage() {
 
   return (
     <div className="max-w-4xl mx-auto px-3 sm:px-6 py-6 space-y-6">
+      <div>
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+        >
+          ← Quay lại
+        </button>
+      </div>
+
       {/* Tiêu đề bài thi */}
       <div className="rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-4 sm:p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
