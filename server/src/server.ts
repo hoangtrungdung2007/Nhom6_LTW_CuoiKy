@@ -6,6 +6,8 @@ import { errorHandler } from './middlewares/errorHandler';
 import authRoutes from './routes/authRoutes';
 import { userRouter } from './routes/userRoutes';
 import { subjectRouter } from './routes/subjectRoutes';
+import questionRoutes from './routes/questionRoutes';
+import examRoutes from './routes/examRoutes';
 
 dotenv.config();
 connectDB();
@@ -19,9 +21,11 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', userRouter);
 app.use('/api/subjects', subjectRouter);
 
+// Routes của Phạm Tiến Dũng
+app.use('/api/questions', questionRoutes);
+app.use('/api/exams', examRoutes);
+
 // Các thành viên khác gắn route tại đây khi merge nhánh:
-// app.use('/api/questions', questionRoutes); // Phạm Tiến Dũng
-// app.use('/api/exams', examRoutes);         // Phạm Tiến Dũng
 // app.use('/api/attempts', attemptRoutes);   // Nguyễn Quang Huy
 // app.use('/api/results', resultRoutes);     // Kiều Việt Hưng
 
