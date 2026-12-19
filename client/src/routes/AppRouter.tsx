@@ -12,6 +12,9 @@ import { ExamManagementPage } from '../pages/lecturer/ExamManagementPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { ExamLobbyPage } from '../pages/student/ExamLobbyPage';
 import { ExamRoomPage } from '../pages/student/ExamRoomPage';
+import ResultDetailPage from '../pages/result/ResultDetailPage';
+import ExamHistoryPage from '../pages/result/ExamHistoryPage';
+import ExamStatsPage from '../pages/result/ExamStatsPage';
 
 export const AppRouter: FC = () => {
   return (
@@ -29,20 +32,23 @@ export const AppRouter: FC = () => {
               <Route path="/admin/users" element={<UserManagementPage />} />
               <Route path="/admin/subjects" element={<SubjectManagementPage />} />
             </Route>
-
             {/* Module của Giảng viên */}
-            {/* Placeholder cho các thành viên khác ghép route */}
             <Route element={<ProtectedRoute allowedRoles={['lecturer']} />}>
               <Route path="/lecturer/questions" element={<QuestionBankPage />} />
               <Route path="/lecturer/exams" element={<ExamManagementPage />} />
-              <Route path="/lecturer/stats" element={<div className="dark:text-white">Module Thống kê phổ điểm (Việt Hưng)</div>} />
+              <Route path="/lecturer/stats" element={<ExamStatsPage />} />
+              <Route path="/lecturer/stats/:examId" element={<ExamStatsPage />} />
             </Route>
 
             {/* Module của Sinh viên */}
             <Route element={<ProtectedRoute allowedRoles={['student']} />}>
               <Route path="/student/exams" element={<ExamLobbyPage />} />
               <Route path="/student/exam-room/:code" element={<ExamRoomPage />} />
-              <Route path="/student/history" element={<div className="dark:text-white">Module Lịch sử thi (Việt Hưng)</div>} />
+              <Route path="/student/history" element={<ExamHistoryPage />} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={['student', 'lecturer', 'admin']} />}>
+              <Route path="/results/:id" element={<ResultDetailPage />} />
             </Route>
           </Route>
         </Route>

@@ -9,6 +9,7 @@ import { subjectRouter } from './routes/subjectRoutes';
 import questionRoutes from './routes/questionRoutes';
 import examRoutes from './routes/examRoutes';
 import { attemptRouter } from './routes/attemptRoutes';
+import resultRoutes from './routes/resultRoutes';
 
 dotenv.config();
 connectDB();
@@ -29,8 +30,7 @@ app.use('/api/exams', examRoutes);
 
 // Các thành viên khác gắn route tại đây khi merge nhánh:
 // app.use('/api/attempts', attemptRoutes);   // Nguyễn Quang Huy
-// app.use('/api/results', resultRoutes);     // Kiều Việt Hưng
-
+app.use('/api/results', resultRoutes);          // Kiều Việt Hưng
 app.use((_req, res) => {
   res.status(404).json({ success: false, message: 'API endpoint không tồn tại', data: null });
 });
