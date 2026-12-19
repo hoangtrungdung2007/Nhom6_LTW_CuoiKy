@@ -26,7 +26,7 @@ import { QuestionNavigator } from '../../components/exam/QuestionNavigator';
 
 interface StartAttemptResponse {
   attemptId: string;
-  exam: { _id: string; title: string; code: string; duration: number };
+  exam: { _id: string; title: string; examCode: string; duration: number };
   startedAt: string;
   expiresAt: string;
   questions: SanitizedQuestion[];
@@ -88,7 +88,7 @@ export const ExamRoomPage: FC = () => {
         setErrorMsg('');
         const res = await axiosClient.post<unknown, ApiResponse<StartAttemptResponse>>(
           '/attempts/start',
-          { code }
+          { examCode: code }
         );
 
         if (res.success) {
@@ -104,7 +104,7 @@ export const ExamRoomPage: FC = () => {
             initAttempt({
               attemptId: data.attemptId,
               examTitle: data.exam.title,
-              examCode: data.exam.code,
+              examCode: data.exam.examCode,
               expiresAt: data.expiresAt,
               questions: data.questions,
               restoredAnswers: isSameAttempt ? draft.answers : serverAnswerMap,
@@ -323,15 +323,6 @@ export const ExamRoomPage: FC = () => {
                   return (
                     <label
                       key={option._id}
-                      onClick={() =>
-                        dispatch(
-                          selectOption({
-                            questionId: currentQuestion._id,
-                            optionId: option._id,
-                            questionType: currentQuestion.type,
-                          })
-                        )
-                      }
                       className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition ${
                         isChecked
                           ? 'bg-blue-50 border-blue-500 text-blue-900 dark:bg-blue-900/30 dark:border-blue-500 dark:text-white'
@@ -342,7 +333,15 @@ export const ExamRoomPage: FC = () => {
                         type={currentQuestion.type === 'multiple' ? 'checkbox' : 'radio'}
                         name={`question_${currentQuestion._id}`}
                         checked={isChecked}
-                        onChange={() => {}}
+                        onChange={() =>
+                          dispatch(
+                            selectOption({
+                              questionId: currentQuestion._id,
+                              optionId: option._id,
+                              questionType: currentQuestion.type,
+                            })
+                          )
+                        }
                         className="mt-1 accent-blue-600"
                       />
                       <span className="font-semibold">{labelChar}.</span>

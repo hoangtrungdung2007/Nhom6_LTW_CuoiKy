@@ -40,13 +40,13 @@ const seedExamDemo = async () => {
     });
   }
 
-  await Question.deleteMany({ createdBy: lecturer._id });
-  const questions = await Question.insertMany([
+  const demoQuestions = [
     {
       subjectId: subject._id,
-      content: 'Hook nào trong React dùng để quản lý vòng đời và cần hàm cleanup khi dùng setInterval?',
-      type: 'single',
-      difficulty: 'easy',
+      content:
+        'Hook nào trong React dùng để quản lý vòng đời và cần hàm cleanup khi dùng setInterval?',
+      type: 'single' as const,
+      difficulty: 'easy' as const,
       options: [
         { text: 'useEffect', isCorrect: true },
         { text: 'useMemo', isCorrect: false },
@@ -59,8 +59,8 @@ const seedExamDemo = async () => {
     {
       subjectId: subject._id,
       content: 'Những công cụ nào sau đây thuộc hệ sinh thái Redux Toolkit? (Chọn nhiều đáp án)',
-      type: 'multiple',
-      difficulty: 'medium',
+      type: 'multiple' as const,
+      difficulty: 'medium' as const,
       options: [
         { text: 'configureStore', isCorrect: true },
         { text: 'createSlice', isCorrect: true },
@@ -73,8 +73,8 @@ const seedExamDemo = async () => {
     {
       subjectId: subject._id,
       content: 'Mã trạng thái HTTP nào biểu thị dữ liệu gửi lên không hợp lệ (Bad Request)?',
-      type: 'single',
-      difficulty: 'easy',
+      type: 'single' as const,
+      difficulty: 'easy' as const,
       options: [
         { text: '200', isCorrect: false },
         { text: '201', isCorrect: false },
@@ -83,23 +83,36 @@ const seedExamDemo = async () => {
       ],
       createdBy: lecturer._id,
     },
-  ]);
+  ];
 
-  await Exam.deleteOne({ code: 'WEB2026' });
+  // Chỉ xóa đúng 3 câu hỏi demo này, tránh xóa nhầm câu hỏi thật của Tiến Dũng trên DB chung
+  await Question.deleteMany({
+    createdBy: lecturer._id,
+    content: { $in: demoQuestions.map((q) => q.content) },
+  });
+  const questions = await Question.insertMany(demoQuestions);
+
+  // Xóa đề mẫu mới và dọn bản demo cũ từng dùng trường `code`
+  await Exam.deleteOne({ examCode: 'WEB2026' });
+  await Exam.collection.deleteOne({ code: 'WEB2026' });
+
   await Exam.create({
     title: 'Kiểm tra giữa kỳ Lập trình Web (Demo Phòng Thi)',
-    code: 'WEB2026',
+    examCode: 'WEB2026',
+    description: 'Đề thi mẫu kiểm thử phòng thi trực tuyến',
     subjectId: subject._id,
-    questions: questions.map((q) => q._id),
+    questionIds: questions.map((q) => q._id),
     duration: 15,
-    startTime: new Date(Date.now() - 60 * 60 * 1000), // Mở từ 1 tiếng trước
-    endTime: new Date(Date.now() + 24 * 60 * 60 * 1000), // Đóng sau 24 tiếng
+    openTime: new Date(Date.now() - 60 * 60 * 1000),
+    closeTime: new Date(Date.now() + 24 * 60 * 60 * 1000),
     maxAttempts: 5,
     createdBy: lecturer._id,
     isPublished: true,
   });
 
-  console.log('Seed dữ liệu thi mẫu thành công! Mã đề: WEB2026 | Tài khoản: student@ptit.edu.vn / password123');
+  console.log(
+    'Seed dữ liệu thi mẫu thành công! Mã đề: WEB2026 | Tài khoản: student@ptit.edu.vn / password123'
+  );
   process.exit(0);
 };
 

@@ -35,14 +35,14 @@ export const getAvailableExams = async (
       const keyword = String(search).trim();
       filter.$or = [
         { title: { $regex: keyword, $options: 'i' } },
-        { code: { $regex: keyword, $options: 'i' } },
+        { examCode: { $regex: keyword, $options: 'i' } },
       ];
     }
 
     const exams = await Exam.find(filter)
       .populate('subjectId', 'code name')
-      .select('-questions')
-      .sort({ startTime: -1 })
+      .select('-questionIds')
+      .sort({ openTime: -1 })
       .lean();
 
     // Đếm số lần đã thi của thí sinh cho từng đề
@@ -81,36 +81,41 @@ export const startAttempt = async (
 ) => {
   try {
     const studentId = req.user!.id;
-    const { examId, code } = req.body;
+    const { examId, examCode, code } = req.body;
+    const rawCode = examCode ?? code;
 
-    if (!examId && !code) {
+    if (!examId && !rawCode) {
       throw new ApiError(400, 'Vui lòng cung cấp ID đề thi hoặc Mã đề thi.');
+    }
+
+    if (examId && !mongoose.Types.ObjectId.isValid(String(examId))) {
+      throw new ApiError(400, 'ID đề thi không hợp lệ.');
     }
 
     const query = examId
       ? { _id: examId, isPublished: true }
-      : { code: String(code).trim().toUpperCase(), isPublished: true };
+      : { examCode: String(rawCode).trim().toUpperCase(), isPublished: true };
 
-    const exam = await Exam.findOne(query).populate<{ questions: IQuestion[] }>('questions');
+    const exam = await Exam.findOne(query).populate<{ questionIds: IQuestion[] }>('questionIds');
     if (!exam) {
       throw new ApiError(404, 'Không tìm thấy đề thi hoặc đề thi chưa được mở.');
     }
 
     const now = Date.now();
-    const openTime = new Date(exam.startTime).getTime();
-    const closeTime = new Date(exam.endTime).getTime();
+    const openTimeMs = new Date(exam.openTime).getTime();
+    const closeTimeMs = new Date(exam.closeTime).getTime();
 
-    if (now < openTime) {
+    if (now < openTimeMs) {
       throw new ApiError(403, 'Kỳ thi này chưa tới giờ mở đề.');
     }
-    if (now > closeTime) {
+    if (now > closeTimeMs) {
       throw new ApiError(403, 'Kỳ thi này đã kết thúc.');
     }
-    if (!exam.questions || exam.questions.length === 0) {
+    if (!exam.questionIds || exam.questionIds.length === 0) {
       throw new ApiError(400, 'Đề thi hiện chưa có câu hỏi nào.');
     }
 
-    // Kiểm tra xem thí sinh có bài đang làm dở và còn hạn không (hỗ trợ F5 tiếp tục thi)
+    // Kiểm tra bài đang làm dở còn hạn (hỗ trợ F5 tiếp tục thi)
     let submission = await Submission.findOne({
       examId: exam._id,
       studentId,
@@ -133,15 +138,19 @@ export const startAttempt = async (
       }
 
       // Trộn ngẫu nhiên thứ tự câu hỏi và thứ tự đáp án cho từng thí sinh
-      const shuffledQuestions = shuffleArray(exam.questions);
+      const shuffledQuestions = shuffleArray(exam.questionIds);
       const questionLayout = shuffledQuestions.map((q) => ({
         questionId: q._id,
-        optionOrder: shuffleArray(q.options.map((opt) => opt._id.toString())),
+        optionOrder: shuffleArray(
+          q.options
+            .map((opt) => opt._id?.toString())
+            .filter((id): id is string => Boolean(id))
+        ),
       }));
 
       const startedAt = new Date();
       const calculatedExpire = startedAt.getTime() + exam.duration * 60 * 1000;
-      const expiresAt = new Date(Math.min(calculatedExpire, closeTime));
+      const expiresAt = new Date(Math.min(calculatedExpire, closeTimeMs));
 
       submission = await Submission.create({
         examId: exam._id,
@@ -150,14 +159,14 @@ export const startAttempt = async (
         expiresAt,
         questionLayout,
         answers: [],
-        totalQuestions: exam.questions.length,
+        totalQuestions: exam.questionIds.length,
         status: 'in_progress',
       });
     }
 
     // Dựng danh sách câu hỏi theo đúng thứ tự đã trộn và LOẠI BỎ HOÀN TOÀN isCorrect + explanation
     const questionMap = new Map(
-      exam.questions.map((q) => [q._id.toString(), q])
+      exam.questionIds.map((q) => [q._id.toString(), q])
     );
 
     const sanitizedQuestions = submission.questionLayout
@@ -165,21 +174,18 @@ export const startAttempt = async (
         const q = questionMap.get(item.questionId.toString());
         if (!q) return null;
 
-        const optionMap = new Map(
-          q.options.map((opt) => [opt._id.toString(), opt])
-        );
+        // TUYỆT ĐỐI KHÔNG đưa isCorrect vào optionMap hay payload trả về
+        const optionMap = new Map<string, { _id: string; text: string }>();
+        q.options.forEach((opt) => {
+          if (opt._id) {
+            const optId = opt._id.toString();
+            optionMap.set(optId, { _id: optId, text: opt.text });
+          }
+        });
 
         const orderedOptions = item.optionOrder
-          .map((optId) => {
-            const opt = optionMap.get(optId);
-            if (!opt) return null;
-            // TUYỆT ĐỐI KHÔNG TRẢ VỀ isCorrect
-            return {
-              _id: opt._id.toString(),
-              text: opt.text,
-            };
-          })
-          .filter(Boolean);
+          .map((optId) => optionMap.get(optId))
+          .filter((opt): opt is { _id: string; text: string } => Boolean(opt));
 
         return {
           _id: q._id.toString(),
@@ -195,7 +201,7 @@ export const startAttempt = async (
       exam: {
         _id: exam._id,
         title: exam.title,
-        code: exam.code,
+        examCode: exam.examCode,
         duration: exam.duration,
       },
       startedAt: submission.startedAt,
@@ -219,7 +225,7 @@ export const submitAttempt = async (
     const studentId = req.user!.id;
     const { attemptId, answers = [], tabSwitchCount = 0 } = req.body;
 
-    if (!attemptId || !mongoose.Types.ObjectId.isValid(attemptId)) {
+    if (!attemptId || !mongoose.Types.ObjectId.isValid(String(attemptId))) {
       throw new ApiError(400, 'Mã lượt thi không hợp lệ.');
     }
 
@@ -236,39 +242,44 @@ export const submitAttempt = async (
       throw new ApiError(400, 'Bài thi này đã được nộp trước đó.');
     }
 
-    // Kiểm tra thời gian nộp hợp lệ: startedAt + duration (cộng sai số mạng 10 giây)
-    const NETWORK_GRACE_MS = 10 * 1000;
-    const now = Date.now();
-    const maxAllowedTime = new Date(submission.expiresAt).getTime() + NETWORK_GRACE_MS;
-
-    if (now > maxAllowedTime) {
-      throw new ApiError(400, 'Đã quá thời gian nộp bài hợp lệ. Hệ thống từ chối ghi nhận.');
-    }
-
-    // Lấy đề thi và đáp án gốc từ Database để chấm điểm
-    const exam = await Exam.findById(submission.examId).populate<{ questions: IQuestion[] }>(
-      'questions'
+    // Lấy đề thi và đáp án gốc từ Database để kiểm tra giờ đóng đề và chấm điểm
+    const exam = await Exam.findById(submission.examId).populate<{ questionIds: IQuestion[] }>(
+      'questionIds'
     );
     if (!exam) {
       throw new ApiError(404, 'Không tìm thấy dữ liệu đề thi gốc để chấm điểm.');
     }
 
+    // Kiểm tra thời gian nộp hợp lệ: min(expiresAt, closeTime) + sai số mạng 10 giây
+    const NETWORK_GRACE_MS = 10 * 1000;
+    const now = Date.now();
+    const effectiveDeadline = Math.min(
+      new Date(submission.expiresAt).getTime(),
+      new Date(exam.closeTime).getTime()
+    );
+
+    if (now > effectiveDeadline + NETWORK_GRACE_MS) {
+      throw new ApiError(400, 'Đã quá thời gian nộp bài hợp lệ. Hệ thống từ chối ghi nhận.');
+    }
+
     const submittedAnswerMap = new Map<string, string[]>();
     if (Array.isArray(answers)) {
-      answers.forEach((item: { questionId: string; selectedOptions: string[] }) => {
-        if (item?.questionId && Array.isArray(item.selectedOptions)) {
-          // Loại bỏ trùng lặp optionId nếu có
-          submittedAnswerMap.set(item.questionId, [...new Set(item.selectedOptions)]);
+      answers.forEach((item: { questionId?: unknown; selectedOptions?: unknown }) => {
+        if (typeof item?.questionId === 'string' && Array.isArray(item.selectedOptions)) {
+          const cleanOptions = item.selectedOptions.filter(
+            (id): id is string => typeof id === 'string'
+          );
+          submittedAnswerMap.set(item.questionId, [...new Set(cleanOptions)]);
         }
       });
     }
 
     let correctCount = 0;
-    const totalQuestions = exam.questions.length;
+    const totalQuestions = exam.questionIds.length;
     const normalizedAnswers: { questionId: mongoose.Types.ObjectId; selectedOptions: string[] }[] =
       [];
 
-    exam.questions.forEach((question) => {
+    exam.questionIds.forEach((question) => {
       const qId = question._id.toString();
       const studentSelected = submittedAnswerMap.get(qId) || [];
 
@@ -279,10 +290,12 @@ export const submitAttempt = async (
 
       const correctOptionIds = question.options
         .filter((opt) => opt.isCorrect)
-        .map((opt) => opt._id.toString());
+        .map((opt) => opt._id?.toString())
+        .filter((id): id is string => Boolean(id));
 
       // Chấm đúng cho cả câu 1 đáp án lẫn nhiều đáp án (khớp chính xác tập hợp đáp án đúng)
       const isExactMatch =
+        correctOptionIds.length > 0 &&
         studentSelected.length === correctOptionIds.length &&
         correctOptionIds.every((id) => studentSelected.includes(id));
 
@@ -300,8 +313,8 @@ export const submitAttempt = async (
     submission.correctCount = correctCount;
     submission.totalQuestions = totalQuestions;
     submission.score = score;
-    submission.tabSwitchCount = Number(tabSwitchCount) || 0;
-    submission.submittedAt = new Date();
+    submission.tabSwitchCount = Math.max(0, Math.floor(Number(tabSwitchCount) || 0));
+    submission.submittedAt = new Date(now);
     submission.status = 'submitted';
 
     await submission.save();

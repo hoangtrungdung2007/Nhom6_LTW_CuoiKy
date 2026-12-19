@@ -6,10 +6,10 @@ import axiosClient from '../../api/axiosClient';
 interface ExamItem {
   _id: string;
   title: string;
-  code: string;
+  examCode: string;
   duration: number;
-  startTime: string;
-  endTime: string;
+  openTime: string;
+  closeTime: string;
   maxAttempts: number;
   submittedCount: number;
   hasActiveAttempt: boolean;
@@ -131,8 +131,8 @@ export const ExamLobbyPage: FC = () => {
             {exams.map((exam) => {
               const now = Date.now();
               const isOpen =
-                now >= new Date(exam.startTime).getTime() &&
-                now <= new Date(exam.endTime).getTime();
+                now >= new Date(exam.openTime).getTime() &&
+                now <= new Date(exam.closeTime).getTime();
               const outOfAttempts =
                 !exam.hasActiveAttempt && exam.submittedCount >= exam.maxAttempts;
 
@@ -144,7 +144,7 @@ export const ExamLobbyPage: FC = () => {
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="text-xs font-semibold px-2.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
-                        Mã: {exam.code}
+                        Mã: {exam.examCode}
                       </span>
                       <span className="text-xs text-gray-500 dark:text-gray-400">
                         Lượt thi: {exam.submittedCount}/{exam.maxAttempts}
@@ -170,7 +170,7 @@ export const ExamLobbyPage: FC = () => {
                   <button
                     type="button"
                     disabled={!isOpen || outOfAttempts}
-                    onClick={() => navigate(`/student/exam-room/${exam.code}`)}
+                    onClick={() => navigate(`/student/exam-room/${exam.examCode}`)}
                     className="w-full py-2 px-4 rounded-lg font-medium text-sm transition bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:text-gray-500 dark:disabled:bg-gray-700 text-white"
                   >
                     {exam.hasActiveAttempt
