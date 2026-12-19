@@ -3,37 +3,61 @@ import { Clock } from 'lucide-react';
 
 interface CountdownTimerProps {
   expiresAt: string;
+  serverTimeOffset?: number; // = serverNowMs - clientNowMs lúc nhận API /start
   onTimeUp: () => void;
 }
 
-export const CountdownTimer: FC<CountdownTimerProps> = ({ expiresAt, onTimeUp }) => {
-  const [secondsLeft, setSecondsLeft] = useState<number>(() => {
-    const diff = Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000);
-    return diff > 0 ? diff : 0;
-  });
+const getRemainingSeconds = (expiresAt: string, serverTimeOffset: number): number => {
+  const estimatedServerNow = Date.now() + serverTimeOffset;
+  const diff = Math.floor((new Date(expiresAt).getTime() - estimatedServerNow) / 1000);
+  return diff > 0 ? diff : 0;
+};
 
+export const CountdownTimer: FC<CountdownTimerProps> = ({
+  expiresAt,
+  serverTimeOffset = 0,
+  onTimeUp,
+}) => {
+  const [secondsLeft, setSecondsLeft] = useState<number>(() =>
+    getRemainingSeconds(expiresAt, serverTimeOffset)
+  );
+
+  const onTimeUpRef = useRef(onTimeUp);
   const hasTriggeredRef = useRef(false);
+  const lastExpiresAtRef = useRef(expiresAt);
 
   useEffect(() => {
+    onTimeUpRef.current = onTimeUp;
+  }, [onTimeUp]);
+
+  useEffect(() => {
+    if (lastExpiresAtRef.current !== expiresAt) {
+      lastExpiresAtRef.current = expiresAt;
+      hasTriggeredRef.current = false;
+    }
+
     const updateTimer = () => {
-      const remaining = Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000);
-      if (remaining <= 0) {
-        setSecondsLeft(0);
-        if (!hasTriggeredRef.current) {
-          hasTriggeredRef.current = true;
-          onTimeUp();
-        }
-      } else {
-        setSecondsLeft(remaining);
+      const remaining = getRemainingSeconds(expiresAt, serverTimeOffset);
+      setSecondsLeft(remaining);
+
+      if (remaining === 0 && !hasTriggeredRef.current) {
+        hasTriggeredRef.current = true;
+        onTimeUpRef.current();
       }
+      return remaining;
     };
 
-    updateTimer();
-    const timerId = window.setInterval(updateTimer, 1000);
+    if (updateTimer() === 0) return;
+
+    const timerId = window.setInterval(() => {
+      if (updateTimer() === 0) {
+        window.clearInterval(timerId);
+      }
+    }, 1000);
 
     // Cleanup bắt buộc khi component unmount
     return () => window.clearInterval(timerId);
-  }, [expiresAt, onTimeUp]);
+  }, [expiresAt, serverTimeOffset]);
 
   const minutes = Math.floor(secondsLeft / 60);
   const seconds = secondsLeft % 60;
