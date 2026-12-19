@@ -7,6 +7,8 @@ import { RegisterPage } from '../pages/auth/RegisterPage';
 import { ProfilePage } from '../pages/auth/ProfilePage';
 import { UserManagementPage } from '../pages/admin/UserManagementPage';
 import { SubjectManagementPage } from '../pages/admin/SubjectManagementPage';
+import { QuestionBankPage } from '../pages/lecturer/QuestionBankPage';
+import { ExamManagementPage } from '../pages/lecturer/ExamManagementPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 
 export const AppRouter: FC = () => {
@@ -26,13 +28,14 @@ export const AppRouter: FC = () => {
               <Route path="/admin/subjects" element={<SubjectManagementPage />} />
             </Route>
 
-            {/* Placeholder cho 3 thành viên còn lại ghép route */}
+            {/* Module của Giảng viên */}
             <Route element={<ProtectedRoute allowedRoles={['lecturer']} />}>
-              <Route path="/lecturer/questions" element={<div className="dark:text-white">Module Ngân hàng câu hỏi (Tiến Dũng)</div>} />
-              <Route path="/lecturer/exams" element={<div className="dark:text-white">Module Tạo đề thi (Tiến Dũng)</div>} />
+              <Route path="/lecturer/questions" element={<QuestionBankPage />} />
+              <Route path="/lecturer/exams" element={<ExamManagementPage />} />
               <Route path="/lecturer/stats" element={<div className="dark:text-white">Module Thống kê phổ điểm (Việt Hưng)</div>} />
             </Route>
 
+            {/* Module của Sinh viên */}
             <Route element={<ProtectedRoute allowedRoles={['student']} />}>
               <Route path="/student/exams" element={<div className="dark:text-white">Module Danh sách kỳ thi (Quang Huy)</div>} />
               <Route path="/student/history" element={<div className="dark:text-white">Module Lịch sử thi (Việt Hưng)</div>} />
