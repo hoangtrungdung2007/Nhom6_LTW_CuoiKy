@@ -371,7 +371,10 @@ export const QuestionBankPage: FC = () => {
         ) : (
           questions.map((q, idx) => {
             const subj = typeof q.subjectId === 'object' ? q.subjectId : null;
-            const diffBadge = DIFFICULTY_LABELS[q.difficulty];
+            const diffBadge = DIFFICULTY_LABELS[q.difficulty] ?? {
+              label: q.difficulty || 'Chưa rõ',
+              color: 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300',
+            };
             return (
               <div
                 key={q._id}
@@ -418,11 +421,10 @@ export const QuestionBankPage: FC = () => {
                   {q.options.map((opt, optIdx) => (
                     <div
                       key={opt._id || optIdx}
-                      className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm border ${
-                        opt.isCorrect
+                      className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm border ${opt.isCorrect
                           ? 'border-emerald-500 bg-emerald-50/70 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 font-medium'
                           : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                      }`}
+                        }`}
                     >
                       <span className="font-semibold">{String.fromCharCode(65 + optIdx)}.</span>
                       <span className="flex-1">{opt.text}</span>
