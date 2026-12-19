@@ -6,7 +6,7 @@ import {
   updateExam,
   deleteExam,
 } from '../controllers/examController';
-import { verifyToken, checkRole } from '../middlewares/auth';
+import { verifyToken, checkRole } from '../middlewares/authMiddleware';
 
 const router = Router();
 

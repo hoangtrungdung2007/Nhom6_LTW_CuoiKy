@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import { Question, IOption } from '../models/Question';
 import { Subject } from '../models/Subject';
 import { ApiError } from '../utils/ApiError';
-import { AuthRequest } from '../middlewares/auth';
+import { AuthRequest } from '../middlewares/authMiddleware';
 
 // [GET] /api/questions - Lấy danh sách câu hỏi có lọc & phân trang
 export const getQuestions = async (req: AuthRequest, res: Response, next: NextFunction) => {

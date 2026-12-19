@@ -4,7 +4,7 @@ import { Exam } from '../models/Exam';
 import { Question } from '../models/Question';
 import { Subject } from '../models/Subject';
 import { ApiError } from '../utils/ApiError';
-import { AuthRequest } from '../middlewares/auth';
+import { AuthRequest } from '../middlewares/authMiddleware';
 
 // [GET] /api/exams - Danh sách đề thi (lọc theo môn, tìm kiếm, phân trang)
 export const getExams = async (req: AuthRequest, res: Response, next: NextFunction) => {

@@ -8,7 +8,7 @@ import {
   deleteQuestion,
   importQuestions,
 } from '../controllers/questionController';
-import { verifyToken, checkRole } from '../middlewares/auth';
+import { verifyToken, checkRole } from '../middlewares/authMiddleware';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
