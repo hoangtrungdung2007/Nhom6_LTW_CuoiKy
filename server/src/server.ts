@@ -8,6 +8,7 @@ import { userRouter } from './routes/userRoutes';
 import { subjectRouter } from './routes/subjectRoutes';
 import questionRoutes from './routes/questionRoutes';
 import examRoutes from './routes/examRoutes';
+import { attemptRouter } from './routes/attemptRoutes';
 
 dotenv.config();
 connectDB();
@@ -20,6 +21,7 @@ app.use(express.json());
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRouter);
 app.use('/api/subjects', subjectRouter);
+app.use('/api/attempts', attemptRouter);
 
 // Routes của Phạm Tiến Dũng
 app.use('/api/questions', questionRoutes);

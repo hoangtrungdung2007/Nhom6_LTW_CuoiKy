@@ -10,6 +10,8 @@ import { SubjectManagementPage } from '../pages/admin/SubjectManagementPage';
 import { QuestionBankPage } from '../pages/lecturer/QuestionBankPage';
 import { ExamManagementPage } from '../pages/lecturer/ExamManagementPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
+import { ExamLobbyPage } from '../pages/student/ExamLobbyPage';
+import { ExamRoomPage } from '../pages/student/ExamRoomPage';
 
 export const AppRouter: FC = () => {
   return (
@@ -29,6 +31,7 @@ export const AppRouter: FC = () => {
             </Route>
 
             {/* Module của Giảng viên */}
+            {/* Placeholder cho các thành viên khác ghép route */}
             <Route element={<ProtectedRoute allowedRoles={['lecturer']} />}>
               <Route path="/lecturer/questions" element={<QuestionBankPage />} />
               <Route path="/lecturer/exams" element={<ExamManagementPage />} />
@@ -37,7 +40,8 @@ export const AppRouter: FC = () => {
 
             {/* Module của Sinh viên */}
             <Route element={<ProtectedRoute allowedRoles={['student']} />}>
-              <Route path="/student/exams" element={<div className="dark:text-white">Module Danh sách kỳ thi (Quang Huy)</div>} />
+              <Route path="/student/exams" element={<ExamLobbyPage />} />
+              <Route path="/student/exam-room/:code" element={<ExamRoomPage />} />
               <Route path="/student/history" element={<div className="dark:text-white">Module Lịch sử thi (Việt Hưng)</div>} />
             </Route>
           </Route>
