@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import resultApi, { type ExamOptionItem } from '../../api/resultApi';
 import ScoreDistributionChart from '../../components/result/ScoreDistributionChart';
 import type { ExamStatsData, ScoreboardRow } from '../../types/result';
-
+import { useDebounce } from '../../hooks/useDebounce';
 const ROWS_PER_PAGE = 10;
 
 function formatDuration(totalSeconds: number): string {
@@ -28,7 +28,9 @@ export default function ExamStatsPage() {
     'score_desc'
   );
   const [currentPage, setCurrentPage] = useState(1);
-  const [loading, setLoading] = useState(false);
+  const debouncedSearch = useDebounce(searchStudent, 350);
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [tableLoading, setTableLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
   // Tải danh sách đề thi để Giảng viên chọn đề xem thống kê
@@ -57,42 +59,65 @@ export default function ExamStatsPage() {
     if (paramExamId) setSelectedExamId(paramExamId);
   }, [paramExamId]);
 
-  // Gọi API thống kê phổ điểm & bảng điểm khi có selectedExamId
+  // 1. Chỉ tải tổng quan & biểu đồ phổ điểm khi đổi đề thi
   useEffect(() => {
     if (!selectedExamId) return;
 
     let isMounted = true;
-    setLoading(true);
+    setStatsLoading(true);
     setErrorMessage('');
 
-    Promise.all([
-      resultApi.getExamStats(selectedExamId),
-      resultApi.getExamScoreboard(selectedExamId, {
-        page: currentPage,
-        limit: ROWS_PER_PAGE,
-        search: searchStudent,
-        sortField,
-      }),
-    ])
-      .then(([statsRes, boardRes]) => {
+    resultApi
+      .getExamStats(selectedExamId)
+      .then((statsRes) => {
         if (!isMounted) return;
         setStats(statsRes.data);
-        setRows(boardRes.data || []);
-        setTotalRows(boardRes.pagination?.total ?? (boardRes.data?.length || 0));
-        setTotalPages(boardRes.pagination?.totalPages ?? 1);
       })
       .catch((err: any) => {
         if (!isMounted) return;
         setErrorMessage(err?.message || 'Không thể tải dữ liệu thống kê của đề thi này.');
       })
       .finally(() => {
-        if (isMounted) setLoading(false);
+        if (isMounted) setStatsLoading(false);
       });
 
     return () => {
       isMounted = false;
     };
-  }, [selectedExamId, currentPage, searchStudent, sortField]);
+  }, [selectedExamId]);
+
+  // 2. Chỉ tải lại bảng điểm khi đổi trang, tìm kiếm (đã debounce) hoặc sắp xếp
+  useEffect(() => {
+    if (!selectedExamId) return;
+
+    let isMounted = true;
+    setTableLoading(true);
+
+    resultApi
+      .getExamScoreboard(selectedExamId, {
+        page: currentPage,
+        limit: ROWS_PER_PAGE,
+        search: debouncedSearch,
+        sortField,
+      })
+      .then((boardRes) => {
+        if (!isMounted) return;
+        setRows(boardRes.data || []);
+        setTotalRows(boardRes.pagination?.total ?? (boardRes.data?.length || 0));
+        setTotalPages(boardRes.pagination?.totalPages ?? 1);
+      })
+      .catch((err: any) => {
+        if (!isMounted) return;
+        setErrorMessage(err?.message || 'Không thể tải bảng điểm của đề thi này.');
+      })
+      .finally(() => {
+        if (isMounted) setTableLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedExamId, currentPage, debouncedSearch, sortField]);
 
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-6 py-6 space-y-6">
@@ -148,13 +173,13 @@ export default function ExamStatsPage() {
         </div>
       )}
 
-      {loading && selectedExamId && (
+      {statsLoading && selectedExamId && (
         <div className="rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-8 text-center text-sm text-gray-500 dark:text-gray-400">
           Đang tổng hợp dữ liệu phổ điểm...
         </div>
       )}
 
-      {!loading && stats && (
+      {!statsLoading && stats && (
         <>
           {/* Header đề thi */}
           <div className="rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-4 sm:p-6 shadow-sm">
@@ -208,8 +233,13 @@ export default function ExamStatsPage() {
           {/* Bảng điểm chi tiết thí sinh */}
           <div className="rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-4 sm:p-6 shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">
-                Bảng điểm thí sinh ({totalRows})
+              <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                <span>Bảng điểm thí sinh ({totalRows})</span>
+                {tableLoading && (
+                  <span className="text-xs font-normal text-indigo-600 dark:text-indigo-400">
+                    Đang lọc...
+                  </span>
+                )}
               </h2>
 
               <div className="flex flex-col sm:flex-row gap-2.5">
@@ -243,135 +273,138 @@ export default function ExamStatsPage() {
 
             {rows.length === 0 ? (
               <p className="text-sm text-center py-6 text-gray-500 dark:text-gray-400">
-                Chưa có thí sinh nào nộp bài cho đề thi này.
+                {tableLoading
+                  ? 'Đang tìm kiếm...'
+                  : debouncedSearch.trim()
+                    ? 'Không tìm thấy thí sinh phù hợp.'
+                    : 'Chưa có thí sinh nào nộp bài cho đề thi này.'}
               </p>
             ) : (
-              <>
-                <div className="hidden md:block overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 text-xs uppercase text-gray-600 dark:text-gray-400">
-                        <th className="py-3 px-4">Mã SV</th>
-                        <th className="py-3 px-4">Họ và tên</th>
-                        <th className="py-3 px-4 text-center">Điểm số</th>
-                        <th className="py-3 px-4 text-center">Số câu đúng</th>
-                        <th className="py-3 px-4 text-center">Thời gian làm</th>
-                        <th className="py-3 px-4 text-center">Chuyển tab</th>
-                        <th className="py-3 px-4 text-right">Bài làm</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-200 dark:divide-gray-700 text-sm">
-                      {rows.map((row) => (
-                        <tr
-                          key={row._id}
-                          className="hover:bg-gray-50 dark:hover:bg-gray-700/40 transition-colors"
-                        >
-                          <td className="py-3 px-4 font-mono text-xs font-semibold text-gray-700 dark:text-gray-300">
-                            {row.studentCode}
-                          </td>
-                          <td className="py-3 px-4 font-medium text-gray-900 dark:text-white">
-                            {row.studentName}
-                          </td>
-                          <td className="py-3 px-4 text-center font-bold text-indigo-600 dark:text-indigo-400">
-                            {row.score.toFixed(2)}
-                          </td>
-                          <td className="py-3 px-4 text-center text-gray-700 dark:text-gray-300">
-                            {row.totalCorrect}/{row.totalQuestions}
-                          </td>
-                          <td className="py-3 px-4 text-center text-xs text-gray-600 dark:text-gray-300">
-                            {formatDuration(row.durationSeconds)}
-                          </td>
-                          <td className="py-3 px-4 text-center">
-                            <span
-                              className={`text-xs font-medium ${
-                                row.tabSwitchCount > 0
+              <div className={tableLoading ? 'opacity-60 transition-opacity' : ''}>
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 text-xs uppercase text-gray-600 dark:text-gray-400">
+                          <th className="py-3 px-4">Mã SV</th>
+                          <th className="py-3 px-4">Họ và tên</th>
+                          <th className="py-3 px-4 text-center">Điểm số</th>
+                          <th className="py-3 px-4 text-center">Số câu đúng</th>
+                          <th className="py-3 px-4 text-center">Thời gian làm</th>
+                          <th className="py-3 px-4 text-center">Chuyển tab</th>
+                          <th className="py-3 px-4 text-right">Bài làm</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-200 dark:divide-gray-700 text-sm">
+                        {rows.map((row) => (
+                          <tr
+                            key={row._id}
+                            className="hover:bg-gray-50 dark:hover:bg-gray-700/40 transition-colors"
+                          >
+                            <td className="py-3 px-4 font-mono text-xs font-semibold text-gray-700 dark:text-gray-300">
+                              {row.studentCode}
+                            </td>
+                            <td className="py-3 px-4 font-medium text-gray-900 dark:text-white">
+                              {row.studentName}
+                            </td>
+                            <td className="py-3 px-4 text-center font-bold text-indigo-600 dark:text-indigo-400">
+                              {row.score.toFixed(2)}
+                            </td>
+                            <td className="py-3 px-4 text-center text-gray-700 dark:text-gray-300">
+                              {row.totalCorrect}/{row.totalQuestions}
+                            </td>
+                            <td className="py-3 px-4 text-center text-xs text-gray-600 dark:text-gray-300">
+                              {formatDuration(row.durationSeconds)}
+                            </td>
+                            <td className="py-3 px-4 text-center">
+                              <span
+                                className={`text-xs font-medium ${row.tabSwitchCount > 0
                                   ? 'text-amber-600 dark:text-amber-400'
                                   : 'text-gray-500 dark:text-gray-400'
-                              }`}
-                            >
-                              {row.tabSwitchCount} lần
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/results/${row._id}`)}
-                              className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
-                            >
-                              Xem chi tiết
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                                  }`}
+                              >
+                                {row.tabSwitchCount} lần
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/results/${row._id}`)}
+                                className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                              >
+                                Xem chi tiết
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
 
-                {/* Thẻ Mobile 375px */}
-                <div className="md:hidden space-y-3">
-                  {rows.map((row) => (
-                    <div
-                      key={row._id}
-                      className="rounded-lg border border-gray-200 dark:border-gray-700 p-3.5 space-y-2"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <p className="font-semibold text-sm text-gray-900 dark:text-white">
-                            {row.studentName}
-                          </p>
-                          <p className="font-mono text-xs text-gray-500">{row.studentCode}</p>
+                  {/* Thẻ Mobile 375px */}
+                  <div className="md:hidden space-y-3">
+                    {rows.map((row) => (
+                      <div
+                        key={row._id}
+                        className="rounded-lg border border-gray-200 dark:border-gray-700 p-3.5 space-y-2"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <p className="font-semibold text-sm text-gray-900 dark:text-white">
+                              {row.studentName}
+                            </p>
+                            <p className="font-mono text-xs text-gray-500">{row.studentCode}</p>
+                          </div>
+                          <span className="font-bold text-sm px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                            {row.score.toFixed(2)} đ
+                          </span>
                         </div>
-                        <span className="font-bold text-sm px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                          {row.score.toFixed(2)} đ
-                        </span>
-                      </div>
 
-                      <div className="flex items-center justify-between text-xs text-gray-600 dark:text-gray-300 pt-1 border-t border-gray-100 dark:border-gray-700">
-                        <span>
-                          Đúng: {row.totalCorrect}/{row.totalQuestions} •{' '}
-                          {formatDuration(row.durationSeconds)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/results/${row._id}`)}
-                          className="font-medium text-indigo-600 dark:text-indigo-400"
-                        >
-                          Xem bài
-                        </button>
+                        <div className="flex items-center justify-between text-xs text-gray-600 dark:text-gray-300 pt-1 border-t border-gray-100 dark:border-gray-700">
+                          <span>
+                            Đúng: {row.totalCorrect}/{row.totalQuestions} •{' '}
+                            {formatDuration(row.durationSeconds)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/results/${row._id}`)}
+                            className="font-medium text-indigo-600 dark:text-indigo-400"
+                          >
+                            Xem bài
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </>
             )}
 
-            {/* Phân trang */}
-            <div className="flex items-center justify-between pt-2">
-              <span className="text-xs text-gray-500 dark:text-gray-400">
-                Trang {currentPage} / {totalPages}
-              </span>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={currentPage <= 1}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="px-3 py-1 rounded border border-gray-300 dark:border-gray-600 text-xs disabled:opacity-40"
-                >
-                  Trước
-                </button>
-                <button
-                  type="button"
-                  disabled={currentPage >= totalPages}
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  className="px-3 py-1 rounded border border-gray-300 dark:border-gray-600 text-xs disabled:opacity-40"
-                >
-                  Sau
-                </button>
+                {/* Phân trang */}
+                <div className="flex items-center justify-between pt-2">
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
+                    Trang {currentPage} / {totalPages}
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={currentPage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1 rounded border border-gray-300 dark:border-gray-600 text-xs disabled:opacity-40"
+                    >
+                      Trước
+                    </button>
+                    <button
+                      type="button"
+                      disabled={currentPage >= totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      className="px-3 py-1 rounded border border-gray-300 dark:border-gray-600 text-xs disabled:opacity-40"
+                    >
+                      Sau
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
         </>
       )}
-    </div>
-  );
+        </div>
+      );
 }
