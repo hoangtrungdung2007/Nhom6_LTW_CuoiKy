@@ -13,6 +13,15 @@ export interface IUser extends Document {
   comparePassword(candidatePassword: string): Promise<boolean>;
 }
 
+const normalizeStudentCode = (value: unknown): unknown => {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === 'string') {
+    const cleaned = value.trim().toUpperCase();
+    return cleaned.length > 0 ? cleaned : undefined;
+  }
+  return value;
+};
+
 const userSchema = new Schema<IUser>(
   {
     fullName: { type: String, required: [true, 'Vui lòng nhập họ tên'], trim: true },
@@ -29,7 +38,14 @@ const userSchema = new Schema<IUser>(
       enum: ['student', 'lecturer', 'admin'],
       default: 'student',
     },
-    studentCode: { type: String, trim: true },
+    studentCode: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      unique: true,
+      sparse: true,
+      set: normalizeStudentCode,
+    },
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true }
