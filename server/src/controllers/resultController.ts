@@ -4,6 +4,21 @@ import { AuthRequest } from '../middlewares/authMiddleware';
 import { Submission } from '../models/Submission';
 import { ApiError } from '../utils/ApiError';
 
+const calcDurationSeconds = (sub: any): number => {
+  if (typeof sub.durationSeconds === 'number' && sub.durationSeconds > 0) {
+    return sub.durationSeconds;
+  }
+  if (sub.startedAt && sub.submittedAt) {
+    return Math.max(
+      0,
+      Math.round(
+        (new Date(sub.submittedAt).getTime() - new Date(sub.startedAt).getTime()) / 1000
+      )
+    );
+  }
+  return 0;
+};
+
 // 1. Lấy lịch sử thi cá nhân của Thí sinh (có tìm kiếm, lọc môn, sắp xếp, phân trang)
 export const getStudentHistory = async (
   req: AuthRequest,
@@ -24,7 +39,7 @@ export const getStudentHistory = async (
     })
       .populate({
         path: 'examId',
-        select: 'code title subjectId',
+        select: 'examCode code title subjectId',
         populate: { path: 'subjectId', select: 'name' },
       })
       .lean();
@@ -32,11 +47,11 @@ export const getStudentHistory = async (
     let formatted = submissions.map((sub: any) => ({
       _id: sub._id.toString(),
       examId: sub.examId?._id?.toString() || '',
-      examCode: sub.examId?.code || 'N/A',
+      examCode:sub.examId?.examCode || sub.examId?.code || 'N/A',
       examTitle: sub.examId?.title || 'Đề thi không xác định',
       subjectName: sub.examId?.subjectId?.name || 'Chưa phân môn',
       score: sub.score ?? 0,
-      totalCorrect: sub.totalCorrect ?? 0,
+      totalCorrect: sub.correctCount ?? 0,
       totalQuestions: sub.totalQuestions ?? 0,
       submittedAt: sub.submittedAt || sub.updatedAt,
       tabSwitchCount: sub.tabSwitchCount ?? 0,
@@ -91,7 +106,7 @@ export const getSubmissionDetail = async (
     const submission: any = await Submission.findById(id)
       .populate({
         path: 'examId',
-        select: 'code title subjectId',
+        select: 'examCode code title subjectId',
         populate: { path: 'subjectId', select: 'name' },
       })
       .populate('studentId', 'fullName name email studentCode')
@@ -115,8 +130,19 @@ export const getSubmissionDetail = async (
       throw new ApiError(400, 'Bài thi chưa được nộp, không thể xem đáp án chi tiết');
     }
 
-    const answers = (submission.answers || []).map((ans: any) => {
+   const answers = (submission.answers || []).map((ans: any) => {
       const q = ans.questionId || {};
+      const selectedSet = new Set<string>(
+        (ans.selectedOptions || []).map((optId: any) => String(optId))
+      );
+      const correctOptionIds: string[] = (q.options || [])
+        .filter((opt: any) => Boolean(opt.isCorrect))
+        .map((opt: any) => String(opt._id));
+      const isAnswerCorrect =
+        correctOptionIds.length > 0 &&
+        selectedSet.size === correctOptionIds.length &&
+        correctOptionIds.every((cid) => selectedSet.has(cid));
+
       return {
         questionId: q._id?.toString() || '',
         content: q.content || 'Nội dung câu hỏi',
@@ -126,16 +152,15 @@ export const getSubmissionDetail = async (
           text: opt.text || '',
           isCorrect: Boolean(opt.isCorrect),
         })),
-        selectedOptionIds: ans.selectedOptionIds || [],
-        isCorrect: Boolean(ans.isCorrect),
+        selectedOptionIds: Array.from(selectedSet),
+        isCorrect: isAnswerCorrect,
         explanation: q.explanation || '',
       };
     });
-
     const data = {
       _id: submission._id.toString(),
       examId: submission.examId?._id?.toString() || '',
-      examCode: submission.examId?.code || 'N/A',
+      examCode: submission.examId?.examCode || submission.examId?.code || 'N/A',
       examTitle: submission.examId?.title || 'Đề thi',
       subjectName: submission.examId?.subjectId?.name || 'Môn học',
       studentName:
@@ -143,11 +168,11 @@ export const getSubmissionDetail = async (
       studentCode:
         submission.studentId?.studentCode || submission.studentId?.email || '',
       score: submission.score ?? 0,
-      totalCorrect: submission.totalCorrect ?? 0,
+      totalCorrect: submission.correctCount ?? 0,
       totalQuestions: submission.totalQuestions ?? answers.length,
       startedAt: submission.startedAt,
       submittedAt: submission.submittedAt || submission.updatedAt,
-      durationSeconds: submission.durationSeconds ?? 0,
+      durationSeconds: calcDurationSeconds(submission),
       tabSwitchCount: submission.tabSwitchCount ?? 0,
       status: submission.status,
       answers,
@@ -240,7 +265,7 @@ export const getExamStats = async (
       message: 'Lấy thống kê phổ điểm thành công',
       data: {
         examId: exam._id.toString(),
-        examCode: exam.code || 'N/A',
+        examCode: exam.examCode || exam.code || 'N/A',
         examTitle: exam.title || 'Đề thi',
         subjectName: exam.subjectId?.name || 'Môn học',
         totalSubmissions: summary.totalSubmissions,
@@ -286,10 +311,10 @@ export const getExamScoreboard = async (
       studentName:
         sub.studentId?.fullName || sub.studentId?.name || 'Thí sinh',
       score: sub.score ?? 0,
-      totalCorrect: sub.totalCorrect ?? 0,
+      totalCorrect: sub.correctCount ?? 0,
       totalQuestions: sub.totalQuestions ?? 0,
       submittedAt: sub.submittedAt || sub.updatedAt,
-      durationSeconds: sub.durationSeconds ?? 0,
+      durationSeconds: calcDurationSeconds(sub),
       tabSwitchCount: sub.tabSwitchCount ?? 0,
     }));
 
