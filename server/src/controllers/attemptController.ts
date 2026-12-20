@@ -16,7 +16,8 @@ const shuffleArray = <T>(items: T[]): T[] => {
   }
   return copy;
 };
-
+// Khóa tạm thời theo (studentId:examId) tránh tạo trùng 2 bản ghi in_progress khi gọi /start đồng thời
+const pendingStarts = new Map<string, Promise<unknown>>();
 // GET /api/attempts/exams - Lấy danh sách kỳ thi đang mở cho thí sinh
 export const getAvailableExams = async (
   req: AuthRequest,
@@ -56,9 +57,12 @@ export const getAvailableExams = async (
         (sub) => sub.examId.toString() === exam._id.toString()
       );
       const submittedCount = userAttempts.filter((s) => s.status === 'submitted').length;
-      const activeAttempt = userAttempts.find(
-        (s) => s.status === 'in_progress' && new Date(s.expiresAt).getTime() > Date.now()
-      );
+      const activeAttempt =
+        submittedCount < exam.maxAttempts
+          ? userAttempts.find(
+            (s) => s.status === 'in_progress' && new Date(s.expiresAt).getTime() > Date.now()
+          )
+          : undefined;
 
       return {
         ...exam,
@@ -115,54 +119,93 @@ export const startAttempt = async (
       throw new ApiError(400, 'Đề thi hiện chưa có câu hỏi nào.');
     }
 
-    // Kiểm tra bài đang làm dở còn hạn (hỗ trợ F5 tiếp tục thi)
-    let submission = await Submission.findOne({
-      examId: exam._id,
-      studentId,
-      status: 'in_progress',
-      expiresAt: { $gt: new Date() },
-    });
-
-    if (!submission) {
-      // Đếm số lượt đã nộp (hoặc đã hết hạn)
-      const previousCount = await Submission.countDocuments({
-        examId: exam._id,
-        studentId,
-      });
-
-      if (previousCount >= exam.maxAttempts) {
-        throw new ApiError(
-          403,
-          `Bạn đã sử dụng hết số lần thi tối đa (${exam.maxAttempts} lần) cho đề này.`
-        );
+    const lockKey = `${studentId}:${exam._id.toString()}`;
+    const submission = await (async () => {
+      while (pendingStarts.has(lockKey)) {
+        await pendingStarts.get(lockKey);
       }
 
-      // Trộn ngẫu nhiên thứ tự câu hỏi và thứ tự đáp án cho từng thí sinh
-      const shuffledQuestions = shuffleArray(exam.questionIds);
-      const questionLayout = shuffledQuestions.map((q) => ({
-        questionId: q._id,
-        optionOrder: shuffleArray(
-          q.options
-            .map((opt) => opt._id?.toString())
-            .filter((id): id is string => Boolean(id))
-        ),
-      }));
-
-      const startedAt = new Date();
-      const calculatedExpire = startedAt.getTime() + exam.duration * 60 * 1000;
-      const expiresAt = new Date(Math.min(calculatedExpire, closeTimeMs));
-
-      submission = await Submission.create({
-        examId: exam._id,
-        studentId,
-        startedAt,
-        expiresAt,
-        questionLayout,
-        answers: [],
-        totalQuestions: exam.questionIds.length,
-        status: 'in_progress',
+      let releaseLock = () => { };
+      const lockPromise = new Promise<void>((resolve) => {
+        releaseLock = resolve;
       });
-    }
+      pendingStarts.set(lockKey, lockPromise);
+
+      try {
+        // 1. Chặn ngay nếu đã nộp đủ số lượt tối đa
+        const submittedCount = await Submission.countDocuments({
+          examId: exam._id,
+          studentId,
+          status: 'submitted',
+        });
+
+        if (submittedCount >= exam.maxAttempts) {
+          await Submission.deleteMany({
+            examId: exam._id,
+            studentId,
+            status: 'in_progress',
+          });
+          throw new ApiError(
+            403,
+            `Bạn đã sử dụng hết số lần thi tối đa (${exam.maxAttempts} lần) cho đề này.`
+          );
+        }
+
+        // 2. Kiểm tra bài đang làm dở còn hạn (hỗ trợ F5 tiếp tục thi)
+        const activeSubmission = await Submission.findOne({
+          examId: exam._id,
+          studentId,
+          status: 'in_progress',
+          expiresAt: { $gt: new Date() },
+        });
+
+        if (activeSubmission) {
+          return activeSubmission;
+        }
+
+        // Đếm số lượt đã nộp (hoặc đã hết hạn)
+        const previousCount = await Submission.countDocuments({
+          examId: exam._id,
+          studentId,
+        });
+
+        if (previousCount >= exam.maxAttempts) {
+          throw new ApiError(
+            403,
+            `Bạn đã sử dụng hết số lần thi tối đa (${exam.maxAttempts} lần) cho đề này.`
+          );
+        }
+
+        // Trộn ngẫu nhiên thứ tự câu hỏi và thứ tự đáp án cho từng thí sinh
+        const shuffledQuestions = shuffleArray(exam.questionIds);
+        const questionLayout = shuffledQuestions.map((q) => ({
+          questionId: q._id,
+          optionOrder: shuffleArray(
+            q.options
+              .map((opt) => opt._id?.toString())
+              .filter((id): id is string => Boolean(id))
+          ),
+        }));
+
+        const startedAt = new Date();
+        const calculatedExpire = startedAt.getTime() + exam.duration * 60 * 1000;
+        const expiresAt = new Date(Math.min(calculatedExpire, closeTimeMs));
+
+        return await Submission.create({
+          examId: exam._id,
+          studentId,
+          startedAt,
+          expiresAt,
+          questionLayout,
+          answers: [],
+          totalQuestions: exam.questionIds.length,
+          status: 'in_progress',
+        });
+      } finally {
+        pendingStarts.delete(lockKey);
+        releaseLock();
+      }
+    })();
 
     // Dựng danh sách câu hỏi theo đúng thứ tự đã trộn và LOẠI BỎ HOÀN TOÀN isCorrect + explanation
     const questionMap = new Map(
@@ -318,7 +361,13 @@ export const submitAttempt = async (
     submission.status = 'submitted';
 
     await submission.save();
-
+    // Dọn các bản ghi in_progress trùng (nếu có) để tránh kẹt nút "Tiếp tục bài làm đang dở"
+    await Submission.deleteMany({
+      _id: { $ne: submission._id },
+      examId: submission.examId,
+      studentId: submission.studentId,
+      status: 'in_progress',
+    });
     return sendResponse(res, 200, 'Nộp bài và chấm điểm thành công', {
       submissionId: submission._id,
       score: submission.score,
