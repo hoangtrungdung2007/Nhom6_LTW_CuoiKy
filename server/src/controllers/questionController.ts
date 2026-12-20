@@ -125,7 +125,7 @@ export const updateQuestion = async (req: AuthRequest, res: Response, next: Next
     }
 
     // Chỉ người tạo hoặc admin mới được sửa
-    if (req.user!.role !== 'admin' && question.createdBy.toString() !== req.user!.id) {
+    if (req.user!.role !== 'admin' && question.createdBy?.toString() !== req.user!.id) {
       throw new ApiError(403, 'Bạn chỉ có thể chỉnh sửa câu hỏi do mình tạo');
     }
 
@@ -167,7 +167,7 @@ export const deleteQuestion = async (req: AuthRequest, res: Response, next: Next
       throw new ApiError(404, 'Không tìm thấy câu hỏi');
     }
 
-    if (req.user!.role !== 'admin' && question.createdBy.toString() !== req.user!.id) {
+    if (req.user!.role !== 'admin' && question.createdBy?.toString() !== req.user!.id) {
       throw new ApiError(403, 'Bạn chỉ có thể xóa câu hỏi do mình tạo');
     }
 
