@@ -30,8 +30,8 @@ Bài tập lớn cuối kỳ học phần **Lập trình Web** — **Nhóm 6** (
 
 > *Lưu ý: Sau khi deploy lên Render/Railway và Vercel/Netlify, bạn thay các đường dẫn mẫu bên dưới bằng link thật của nhóm.*
 
-- **Frontend (Client - Vercel/Netlify):** `https://<ten-du-an-cua-ban>.vercel.app`
-- **Backend (Server API - Render/Railway):** `https://<ten-api-cua-ban>.onrender.com`
+- **Frontend (Client - Vercel/Netlify):** `https://nhom6-ltw-cuoi-ky.vercel.app`
+- **Backend (Server API - Render/Railway):** `https://nhom6-ltw-cuoiky.onrender.com`
 - **Cơ sở dữ liệu:** MongoDB Atlas (Cloud)
 - **Repository GitHub:** `https://github.com/hoangtrungdung2007/Nhom6_LTW_CuoiKy`
 
