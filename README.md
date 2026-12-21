@@ -114,9 +114,9 @@ Truy cập trình duyệt tại **`http://localhost:5173`**.
 
 | Vai trò | Email đăng nhập | Mật khẩu | Chức năng chính để kiểm thử |
 | :--- | :--- | :--- | :--- |
-| **Admin** | `admin@example.com` | `123456` | Quản lý tài khoản (`/admin/users`), Quản lý môn học (`/admin/subjects`) |
-| **Giảng viên (`lecturer`)** | `lecturer@example.com` | `123456` | Ngân hàng câu hỏi (`/lecturer/questions`), Tạo/Quản lý đề thi (`/lecturer/exams`), Thống kê phổ điểm (`/lecturer/stats`) |
-| **Thí sinh (`student`)** | `student@example.com` | `123456` | Danh sách kỳ thi (`/student/exams`), Phòng thi (`/student/exam-room/:code`), Lịch sử thi (`/student/history`) |
+| **Admin** | `admin@ptit.edu.vn` | `Password123!` | Quản lý tài khoản (`/admin/users`), Quản lý môn học (`/admin/subjects`) |
+| **Giảng viên (`lecturer`)** | `lecturer@ptit.edu.vn` | `Password123!` | Ngân hàng câu hỏi (`/lecturer/questions`), Tạo/Quản lý đề thi (`/lecturer/exams`), Thống kê phổ điểm (`/lecturer/stats`) |
+| **Thí sinh (`student`)** | `huy.student@ptit.edu.vn` | `Password123!` | Danh sách kỳ thi (`/student/exams`), Phòng thi (`/student/exam-room/:code`), Lịch sử thi (`/student/history`) |
 
 ## 7. Cấu trúc thư mục chính
 
