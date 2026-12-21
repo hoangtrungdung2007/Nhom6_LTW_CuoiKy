@@ -110,7 +110,6 @@ Truy cập trình duyệt tại **`http://localhost:5173`**.
 
 ## 6. Tài khoản Demo theo từng vai trò
 
-> *Lưu ý: Thay email/mật khẩu mẫu bên dưới đúng theo dữ liệu bạn đã khai báo trong `server/src/scripts/seed.ts` nếu có chỉnh sửa.*
 
 | Vai trò | Email đăng nhập | Mật khẩu | Chức năng chính để kiểm thử |
 | :--- | :--- | :--- | :--- |
