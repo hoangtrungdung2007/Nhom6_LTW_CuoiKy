@@ -28,7 +28,7 @@ Bài tập lớn cuối kỳ học phần **Lập trình Web** — **Nhóm 6** (
 
 ## 4. Link triển khai (Deployment)
 
-> *Lưu ý: Sau khi deploy lên Render/Railway và Vercel/Netlify, bạn thay các đường dẫn mẫu bên dưới bằng link thật của nhóm.*
+
 
 - **Frontend (Client - Vercel/Netlify):** `https://nhom6-ltw-cuoi-ky.vercel.app`
 - **Backend (Server API - Render/Railway):** `https://nhom6-ltw-cuoiky.onrender.com`
